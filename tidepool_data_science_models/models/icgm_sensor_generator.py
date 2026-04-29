@@ -1,42 +1,33 @@
-"""
-Creates iCGM Sensors given a trueBG trace
+from typing import Any, Dict, List, Optional, Tuple, Union
 
-The Dexcom G6 Specifications in this file are publicly available from:
-    “EVALUATION OF AUTOMATIC CLASS III DESIGNATION FOR
-    Dexcom G6 Continuous Glucose Monitoring System.” n.d.
-    https://www.accessdata.fda.gov/cdrh_docs/reviews/DEN170088.pdf.
-
-"""
-
-# %% Libraries
 import copy
-import numpy as np
-from scipy.optimize import brute, fmin
-from tidepool_data_science_models.models.icgm_sensor import iCGMSensor
-import tidepool_data_science_models.models.icgm_sensor_generator_functions as sf
 import multiprocessing
 
-multiprocessing.set_start_method("fork")
+import numpy as np
+import pandas as pd
+from scipy.optimize import brute, fmin
+
+from tidepool_data_science_models.models.icgm_sensor import iCGMSensor
+import tidepool_data_science_models.models.icgm_sensor_generator_functions as sf
 
 
-# %% Definitions
 class iCGMSensorGenerator(object):
     """iCGM Sensor Generator object which fits a Johnsonsu distribution to a true_bg_trace
     and generates sensors using this distribution"""
 
     def __init__(
         self,
-        sc_thresholds=None,  # This is required only for iCGM sensors for now (A-G)
-        batch_training_size=30,
-        use_g6_accuracy_in_loss=False,
-        bias_type="percentage_of_value",
-        bias_drift_type="random",
-        max_number_of_spurious_events_per_10_days=0,
-        random_seed=0,
-        verbose=False,
-        true_bg_trace=None,
-        true_dataset_name="default",
-    ):
+        sc_thresholds: Optional[List[float]] = None,
+        batch_training_size: int = 30,
+        use_g6_accuracy_in_loss: bool = False,
+        bias_type: str = "percentage_of_value",
+        bias_drift_type: str = "random",
+        max_number_of_spurious_events_per_10_days: int = 0,
+        random_seed: int = 0,
+        verbose: bool = False,
+        true_bg_trace: Optional[np.ndarray] = None,
+        true_dataset_name: str = "default",
+    ) -> None:
         """
         Sensor Generator Initialization
 
@@ -71,57 +62,68 @@ class iCGMSensorGenerator(object):
                 0.99,
                 0.99,
                 0.87,
-            ]  # This is required only for iCGM sensors (Criteria A-G)
+            ]
 
-        self.sc_thresholds = sc_thresholds
-        self.batch_training_size = batch_training_size
-        self.use_g6_accuracy_in_loss = use_g6_accuracy_in_loss
-        self.bias_type = bias_type
-        self.bias_drift_type = bias_drift_type
-        self.max_number_of_spurious_events_per_10_days = max_number_of_spurious_events_per_10_days
-        self.random_seed = random_seed
-        self.verbose = verbose
-        self.true_bg_trace = true_bg_trace
-        self.true_dataset_name = true_dataset_name
+        self.sc_thresholds: List[float] = sc_thresholds
+        self.batch_training_size: int = batch_training_size
+        self.use_g6_accuracy_in_loss: bool = use_g6_accuracy_in_loss
+        self.bias_type: str = bias_type
+        self.bias_drift_type: str = bias_drift_type
+        self.max_number_of_spurious_events_per_10_days: int = (
+            max_number_of_spurious_events_per_10_days
+        )
+        self.random_seed: int = random_seed
+        self.verbose: bool = verbose
+        self.true_bg_trace: Optional[np.ndarray] = true_bg_trace
+        self.true_dataset_name: str = true_dataset_name
 
         # pick delay based upon data in:
         # Vettoretti et al., 2019, Sensors 2019, 19, 5320
         if use_g6_accuracy_in_loss:
-            self.delay = 5  # time delay between iCGM value and true value
+            self.delay: int = 5
         else:
-            self.delay = 10
+            self.delay: int = 10
 
-        self.johnson_parameter_search_range, self.search_range_inputs = sf.get_search_range(
-            NUMBER_OF_SPURIOUS_VALUES_IN_10_DAYS_MAX=max_number_of_spurious_events_per_10_days,
+        (
+            self.johnson_parameter_search_range,
+            self.search_range_inputs,
+        ) = sf.get_search_range(
+            NUMBER_OF_SPURIOUS_VALUES_IN_10_DAYS_MAX=(
+                max_number_of_spurious_events_per_10_days
+            ),
         )
 
         # set the random seed for reproducibility
         np.random.seed(seed=random_seed)
 
-        self.icgm_traces = None
-        self.individual_sensor_properties = None
-        self.batch_sensor_brute_search_results = None
-        self.batch_sensor_properties = None
-        self.dist_params = None
-        self.icgm_traces_used_in_training = None
-        self.icgm_special_controls_accuracy_table = None
-        self.g6_loss = None
-        self.g6_table = None
-        self.loss_of_best_search = None
-        self.percent_pass = None
+        # set multiprocessing start method for brute force
+        multiprocessing.set_start_method("fork", force=True)
+
+        self.icgm_traces: Optional[np.ndarray] = None
+        self.individual_sensor_properties: Optional[pd.DataFrame] = None
+        self.batch_sensor_brute_search_results: Optional[
+            Tuple[np.ndarray, float, np.ndarray, np.ndarray]
+        ] = None
+        self.batch_sensor_properties: Optional[Any] = None
+        self.dist_params: Optional[np.ndarray] = None
+        self.icgm_traces_used_in_training: Optional[np.ndarray] = None
+        self.icgm_special_controls_accuracy_table: Optional[pd.DataFrame] = None
+        self.g6_loss: Optional[Union[float, np.ndarray]] = None
+        self.g6_table: Optional[pd.DataFrame] = None
+        self.loss_of_best_search: Optional[float] = None
+        self.percent_pass: Optional[float] = None
+        self.n_sensors: Optional[int] = None
+        self.sensors: Optional[List[iCGMSensor]] = None
 
         return
 
-    def fit(self, true_bg_trace=None):
-        """Fits the optimal sensor characteristics fit to a true_bg_trace using a brute search range
+    def fit(self, true_bg_trace: Optional[np.ndarray] = None) -> None:
+        """Fits the optimal sensor characteristics fit to a true_bg_trace using a brute search range.
 
         Parameters
         ----------
         true_bg_trace : float array
-            The true_bg_trace (mg/dL) used to fit a johnsonsu distribution
-        training_size : int
-            Number of sensors used when fitting the optimal distribution of sensor characteristics
-
+            The true_bg_trace (mg/dL) used to fit a johnsonsu distribution.
         """
 
         if true_bg_trace is None:
@@ -145,7 +147,7 @@ class iCGMSensorGenerator(object):
             ),
             workers=-1,
             full_output=True,
-            finish=fmin,  # fmin will look for a local minimum around the grid point
+            finish=fmin,
         )
 
         self.batch_sensor_brute_search_results = batch_sensor_brute_search_results
@@ -157,27 +159,59 @@ class iCGMSensorGenerator(object):
         self.icgm_traces = None
 
         temp_df = sf.preprocess_data(
-            true_bg_trace, self.icgm_traces_used_in_training, icgm_range=[40, 400], ysi_range=[0, 900]
+            true_bg_trace,
+            self.icgm_traces_used_in_training,
+            icgm_range=[40, 400],
+            ysi_range=[0, 900],
         )
 
-        self.icgm_special_controls_accuracy_table = sf.calc_icgm_sc_table(temp_df, "generic")
+        self.icgm_special_controls_accuracy_table = sf.calc_icgm_sc_table(
+            temp_df, "generic"
+        )
 
         if self.use_g6_accuracy_in_loss:
-            self.g6_loss, self.g6_table = sf.calc_dexcom_loss(temp_df, self.batch_training_size)
-
+            self.g6_loss, self.g6_table = sf.calc_dexcom_loss(
+                temp_df, self.batch_training_size
+            )
         else:
             self.g6_loss, self.g6_table = np.nan, np.nan
 
-        self.loss_of_best_search, self.percent_pass = sf.calc_icgm_special_controls_loss(
-            self.icgm_special_controls_accuracy_table, self.g6_loss
+        self.loss_of_best_search, self.percent_pass = (
+            sf.calc_icgm_special_controls_loss(
+                self.icgm_special_controls_accuracy_table, self.g6_loss
+            )
         )
 
         return
 
-    def generate_sensors(self, n_sensors, sensor_start_datetime, sensor_start_time_index=0):
+    def generate_sensors(
+        self,
+        n_sensors: int,
+        sensor_start_datetime: Union[int, float],
+        sensor_start_time_index: int = 0,
+    ) -> List[iCGMSensor]:
+        """Generate a list of iCGMSensor objects based on fitted distribution.
+
+        Parameters
+        ----------
+        n_sensors : int
+            Number of sensors to generate.
+        sensor_start_datetime : int or float
+            Starting datetime for the sensors.
+        sensor_start_time_index : int
+            Starting time index for the sensors.
+
+        Returns
+        -------
+        List[iCGMSensor]
+            List of generated sensor objects.
+        """
 
         if self.dist_params is None:
-            raise Exception("iCGM Sensor Generator has not been fit() to a true_bg_trace distribution.")
+            raise Exception(
+                "iCGM Sensor Generator has not been fit() "
+                "to a true_bg_trace distribution."
+            )
 
         (
             a,
@@ -195,21 +229,25 @@ class iCGMSensorGenerator(object):
 
         # STEP 3 apply the results
         # Convert to a generate_sensor(global_params) --> Sensor(obj)
-        self.icgm_traces, self.individual_sensor_properties = sf.generate_icgm_sensors(
-            self.true_bg_trace,
-            dist_params=self.dist_params[:4],
-            n_sensors=n_sensors,
-            bias_type=self.bias_type,
-            bias_drift_type=self.bias_drift_type,
-            bias_drift_range=bias_drift_range,
-            bias_drift_oscillations=bias_drift_oscillations,
-            noise_coefficient=noise_coefficient,
-            number_of_spurious_events_per_10_days=number_of_spurious_events_per_10_days,
-            delay=self.delay,
-            random_seed=self.random_seed,
+        self.icgm_traces, self.individual_sensor_properties = (
+            sf.generate_icgm_sensors(
+                self.true_bg_trace,
+                dist_params=self.dist_params[:4],
+                n_sensors=n_sensors,
+                bias_type=self.bias_type,
+                bias_drift_type=self.bias_drift_type,
+                bias_drift_range=bias_drift_range,
+                bias_drift_oscillations=bias_drift_oscillations,
+                noise_coefficient=noise_coefficient,
+                number_of_spurious_events_per_10_days=(
+                    number_of_spurious_events_per_10_days
+                ),
+                delay=self.delay,
+                random_seed=self.random_seed,
+            )
         )
 
-        sensors = []
+        sensors: List[iCGMSensor] = []
 
         for sensor_num in range(n_sensors):
             sensor_properties = self.individual_sensor_properties.loc[sensor_num]
@@ -222,6 +260,6 @@ class iCGMSensorGenerator(object):
             )
 
         self.n_sensors = n_sensors
-        self.sensors = sensors  # Array of sensor objects
+        self.sensors = sensors
 
         return sensors
