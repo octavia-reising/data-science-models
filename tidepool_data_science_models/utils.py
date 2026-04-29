@@ -1,18 +1,59 @@
 import numpy as np
 import datetime
+from typing import Union, Optional
+from enum import Enum
+
 
 # Some constants
-STEADY_STATE_IOB_FACTOR_FDA = 2.111517
-MINUTES_PER_HOUR = 60
+STEADY_STATE_IOB_FACTOR_FDA: float = 2.111517
+MINUTES_PER_HOUR: int = 60
 
 # Small value for non-exact comparisons
-EPSILON_TEST = 1e-5
+EPSILON_TEST: float = 1e-5
 
 # a value close to zero to check unit insulin decays
-INSULIN_DECAY_8HR_EPSILON = 1e-2
+INSULIN_DECAY_8HR_EPSILON: float = 1e-2
 
 
-def get_timeseries(num_hours, five_min=False):
+class TreatmentModel(Enum):
+    """Enumeration of supported treatment models."""
+    INSULIN = "insulin"
+    GLUCOSE = "glucose"
+    # Add other models as needed
+
+
+class ModelConfig:
+    """Configuration for a treatment model with setter methods."""
+
+    def __init__(self) -> None:
+        self._model: Optional[TreatmentModel] = None
+
+    def set_insulin_model(self, model: TreatmentModel) -> None:
+        """Set the insulin model.
+
+        Args:
+            model: The treatment model to use.
+        """
+        if not isinstance(model, TreatmentModel):
+            raise TypeError("model must be a TreatmentModel enum value")
+        self._model = model
+
+    def set_glucose_model(self, model: TreatmentModel) -> None:
+        """Set the glucose model.
+
+        Args:
+            model: The treatment model to use.
+        """
+        if not isinstance(model, TreatmentModel):
+            raise TypeError("model must be a TreatmentModel enum value")
+        self._model = model
+
+    def get_model(self) -> Optional[TreatmentModel]:
+        """Return the currently set model."""
+        return self._model
+
+
+def get_timeseries(num_hours: float, five_min: bool = False) -> np.ndarray:
     """
     Get a numpy array filled with values at every 1 minute or 5 minutes for the duration
     num_hours.
@@ -27,20 +68,25 @@ def get_timeseries(num_hours, five_min=False):
 
     Returns
     -------
-    np.array
+    np.ndarray
         The time series
     """
-    minutes_in_model = int(num_hours * 60)  # hr * 60 minutes/hr
+    minutes_in_model: int = int(num_hours * 60)  # hr * 60 minutes/hr
 
     if five_min:
-        t = np.arange(0, minutes_in_model, 5)  # every 5 minutes
+        t: np.ndarray = np.arange(0, minutes_in_model, 5)  # every 5 minutes
     else:
         t = np.arange(0, minutes_in_model, 1)  # in minutes
 
     return t
 
 
-def get_figure_filename(short_name, version, dataset_name="simulated", extension="png"):
+def get_figure_filename(
+    short_name: str,
+    version: str,
+    dataset_name: str = "simulated",
+    extension: str = "png"
+) -> str:
     """
     Get filename according to Data Science governance agreed format:
 
