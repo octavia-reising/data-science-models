@@ -1,46 +1,52 @@
-import numpy as np
+"""Utility functions for SaMD time series and file naming."""
+
 import datetime
+import numpy as np
 
 # Some constants
-STEADY_STATE_IOB_FACTOR_FDA = 2.111517
-MINUTES_PER_HOUR = 60
+STEADY_STATE_IOB_FACTOR_FDA: float = 2.111517
+MINUTES_PER_HOUR: int = 60
 
 # Small value for non-exact comparisons
-EPSILON_TEST = 1e-5
+EPSILON_TEST: float = 1e-5
 
 # a value close to zero to check unit insulin decays
-INSULIN_DECAY_8HR_EPSILON = 1e-2
+INSULIN_DECAY_8HR_EPSILON: float = 1e-2
 
 
-def get_timeseries(num_hours, five_min=False):
+def get_timeseries(num_hours: float, five_min: bool = False) -> np.ndarray:
     """
-    Get a numpy array filled with values at every 1 minute or 5 minutes for the duration
-    num_hours.
+    Get a numpy array filled with values at every 1 minute or 5 minutes
+    for the duration num_hours.
 
     Parameters
     ----------
-    num_hours: float
-        Number of hours for the time series
-
-    five_min: bool
-        Whether to get 5 minute increments
+    num_hours : float
+        Number of hours for the time series.
+    five_min : bool, optional
+        Whether to get 5 minute increments (default is False).
 
     Returns
     -------
-    np.array
-        The time series
+    np.ndarray
+        The time series.
     """
-    minutes_in_model = int(num_hours * 60)  # hr * 60 minutes/hr
+    minutes_in_model: int = int(num_hours * MINUTES_PER_HOUR)
 
     if five_min:
-        t = np.arange(0, minutes_in_model, 5)  # every 5 minutes
+        t: np.ndarray = np.arange(0, minutes_in_model, 5)  # every 5 minutes
     else:
-        t = np.arange(0, minutes_in_model, 1)  # in minutes
+        t: np.ndarray = np.arange(0, minutes_in_model, 1)  # in minutes
 
     return t
 
 
-def get_figure_filename(short_name, version, dataset_name="simulated", extension="png"):
+def get_figure_filename(
+    short_name: str,
+    version: str,
+    dataset_name: str = "simulated",
+    extension: str = "png",
+) -> str:
     """
     Get filename according to Data Science governance agreed format:
 
@@ -48,29 +54,21 @@ def get_figure_filename(short_name, version, dataset_name="simulated", extension
 
     Parameters
     ----------
-    short_name: str
-        Short description of the figure
-
-    version: str
-        Which version of code generated it
-
-    dataset_name: str
-        The data used in the figure
-
-    extension: str
-        The file extension
+    short_name : str
+        Short description of the figure.
+    version : str
+        Which version of code generated it.
+    dataset_name : str, optional
+        The data used in the figure (default is "simulated").
+    extension : str, optional
+        The file extension (default is "png").
 
     Returns
     -------
-    str:
-        The figure name
+    str
+        The figure name.
     """
-    return "{short_name}_{date}_{version}_{dataset_name}.{extension}".format(
-        **{
-            "short_name": short_name,
-            "date": datetime.datetime.now().strftime("%Y-%m-%d_%H:%M-%p"),
-            "version": version,
-            "dataset_name": dataset_name,
-            "extension": extension,
-        }
+    date_str: str = datetime.datetime.now().strftime("%Y-%m-%d_%H:%M-%p")
+    return (
+        f"{short_name}_{date_str}_{version}_{dataset_name}.{extension}"
     )
